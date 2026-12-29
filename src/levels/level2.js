@@ -1,0 +1,48 @@
+export const LEVEL_2 = {
+  id: 2,
+  name: 'Flywheel Challenge',
+  subtitle: 'RPM Regulation & Backspin Spike Countermeasures',
+  description: 'Hold optimal flywheel RPM through sudden backspin torque spikes while locking onto 4 thermal nodes.',
+  timeLimit: 115,
+  energyGoal: 220,
+  flywheel: {
+    initialRpm: 180,
+    maxRpm: 1200,
+    optimalMin: 540,
+    optimalMax: 820,
+    throttlePower: 350,
+    brakePower: 460,
+    drag: 0.31,
+  },
+  torque: {
+    baseBackspin: 48,
+    spikeEnabled: true,
+    initialDelay: 5.5,
+    spikeIntervalMin: 7.5,
+    spikeIntervalMax: 11.0,
+    spikeWarningTime: 2.0,
+    spikeDuration: 2.2,
+    spikeMagnitude: 260,
+  },
+  generator: {
+    maxOutputKw: 840,
+  },
+  bolometer: {
+    range: 575,
+    beamHalfAngle: 0.14,
+  },
+  spotlight: {
+    enabled: true,
+    autoSpeed: 0.42,
+    halfAngle: 0.23,
+    range: 620,
+  },
+  targets: [
+    { id: 'L2-A', x: 800, y: 210, radius: 26, heatOutput: 17, hidden: true },
+    { id: 'L2-B', x: 1060, y: 270, radius: 25, heatOutput: 19, driftRadius: 24, driftSpeed: 0.45, hidden: true },
+    { id: 'L2-C', x: 960, y: 430, radius: 25, heatOutput: 18, hidden: true },
+    { id: 'L2-D', x: 1140, y: 505, radius: 24, heatOutput: 20, hidden: true },
+  ],
+  hazards: [],
+  hint: 'Counter torque spikes with W | Use S/SPACE to brake overspeed | Keep RPM in the green band',
+};
