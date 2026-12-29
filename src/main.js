@@ -3,11 +3,13 @@ import { Engine } from './engine/Engine.js';
 import { InputManager } from './engine/InputManager.js';
 import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
+import { Flywheel } from './simulation/Flywheel.js';
 
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
   const states = new StateMachine();
   const environment = new EnvironmentRenderer();
+  const flywheel = new Flywheel(440, 385, 154);
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -24,13 +26,16 @@ function bootstrap() {
 
   states.register(CONFIG.STATES.MENU, {
     update(dt) {
-      environment.update(dt, 0.2);
+      environment.update(dt, 0.25);
+      flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
+        flywheel.reset();
         states.transition(CONFIG.STATES.PLAYING);
       }
     },
     render(ctx, width, height, elapsed) {
-      environment.render(ctx, width, height, elapsed, 0.2);
+      environment.render(ctx, width, height, elapsed, 0.25);
+      flywheel.render(ctx);
       ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
       ctx.fillRect(0, 0, width, height);
 
@@ -45,26 +50,40 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 04 — INDUSTRIAL TURBINE CHAMBER ENVIRONMENT', width / 2, height - 48);
+      ctx.fillText('STAGE 05 — FLYWHEEL ROTATION, RPM & BRAKING', width / 2, height - 48);
     },
   });
 
   states.register(CONFIG.STATES.PLAYING, {
     update(dt) {
-      const flow = input.isThrottleHeld() ? 1.0 : 0.25;
+      const throttle = input.isThrottleHeld();
+      const brake = input.isBrakeHeld();
+      const flow = throttle ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
       environment.update(dt, flow);
+      flywheel.update(dt, { throttle, brake });
+
+      if (input.wasRestartPressed()) {
+        flywheel.reset();
+      }
       if (input.wasPausePressed()) {
         states.transition(CONFIG.STATES.PAUSED);
       }
     },
     render(ctx, width, height, elapsed) {
-      const flow = input.isThrottleHeld() ? 1.0 : 0.25;
+      const flow = input.isThrottleHeld() ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
       environment.render(ctx, width, height, elapsed, flow);
+      flywheel.render(ctx);
 
+      // Top telemetry bar
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`CHAMBER ONLINE | FPS: ${engine.fps} | HOLD W FOR HYDRO INTAKE`, 24, 36);
+      const bandStatus = flywheel.isInOptimalBand() ? 'OPTIMAL' : flywheel.rpm > flywheel.optimalMax ? 'OVERSPEED' : 'LOW';
+      ctx.fillText(
+        `RPM: ${Math.round(flywheel.rpm)} (${bandStatus}) | BRAKE HEAT: ${Math.round(flywheel.brakeHeat)}% | W: THROTTLE | S/SPACE: BRAKE | R: RESET`,
+        24,
+        36
+      );
 
       // Aim reticle
       const { x, y } = input.mouse;
@@ -90,6 +109,7 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
+      flywheel.render(ctx);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
       ctx.fillRect(0, 0, width, height);
 
