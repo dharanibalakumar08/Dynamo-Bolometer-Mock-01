@@ -7,6 +7,8 @@ import { Flywheel } from './simulation/Flywheel.js';
 import { TorqueController } from './simulation/TorqueController.js';
 import { GeneratorCoil } from './simulation/GeneratorCoil.js';
 import { BolometerSensor } from './simulation/BolometerSensor.js';
+import { SpotlightSystem } from './simulation/SpotlightSystem.js';
+import { ThermalTarget } from './simulation/ThermalTarget.js';
 
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
@@ -16,6 +18,8 @@ function bootstrap() {
   const torqueController = new TorqueController();
   const generator = new GeneratorCoil(178, 458);
   const bolometer = new BolometerSensor(640, 626);
+  const spotlight = new SpotlightSystem(880, 60);
+  let targets = [];
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -35,13 +39,22 @@ function bootstrap() {
     torqueController.reset();
     generator.reset();
     bolometer.reset();
+    spotlight.reset();
+    targets = [
+      new ThermalTarget({ id: 't1', x: 820, y: 260, heatOutput: 18, hidden: true }),
+      new ThermalTarget({ id: 't2', x: 1040, y: 380, heatOutput: 22, driftRadius: 28, driftSpeed: 0.6, hidden: true }),
+      new ThermalTarget({ id: 't3', x: 930, y: 500, heatOutput: 20, hidden: true }),
+    ];
   }
+
+  resetSimulation();
 
   states.register(CONFIG.STATES.MENU, {
     update(dt) {
       environment.update(dt, 0.25);
       flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
       generator.update(dt, flywheel);
+      spotlight.update(dt);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
         resetSimulation();
         states.transition(CONFIG.STATES.PLAYING);
@@ -49,6 +62,7 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.25);
+      spotlight.render(ctx);
       generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       bolometer.render(ctx, elapsed);
@@ -66,7 +80,7 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 08 — BOLOMETER SENSORS, TEMPERATURE & COOLING', width / 2, height - 48);
+      ctx.fillText('STAGE 09 — ROTATING SPOTLIGHT & HIDDEN THERMAL DETECTION', width / 2, height - 48);
     },
   });
 
@@ -80,11 +94,23 @@ function bootstrap() {
       environment.update(dt, flow);
       flywheel.update(dt, { throttle, brake, externalTorque: torque.externalTorque });
       generator.update(dt, flywheel);
+      spotlight.update(dt, {
+        rotateLeft: input.isSpotlightLeftHeld(),
+        rotateRight: input.isSpotlightRightHeld(),
+      });
+
+      let ambientHeat = 0;
+      for (const target of targets) {
+        const res = target.update(dt, { bolometer, spotlight });
+        ambientHeat += res.radiatedHeat;
+      }
+
       bolometer.update(dt, {
         aimX: input.mouse.x,
         aimY: input.mouse.y,
         scanHeld: input.mouse.down,
         coolHeld: input.isCoolantHeld(),
+        ambientHeat,
         hasPower: generator.outputKw > 25 || flywheel.rpm > 50,
       });
 
@@ -98,26 +124,23 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       const flow = input.isThrottleHeld() ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
       environment.render(ctx, width, height, elapsed, flow);
+      spotlight.render(ctx);
+      for (const target of targets) {
+        target.render(ctx);
+      }
       generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       torqueController.render(ctx, flywheel);
       bolometer.render(ctx, elapsed);
 
-      // Top telemetry bar
+      const detectedCount = targets.filter((t) => t.detected).length;
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
-      const sensorStatus = bolometer.overheated
-        ? 'OVERHEATED!'
-        : bolometer.cooling
-          ? 'COOLING'
-          : bolometer.scanning
-            ? 'SCANNING'
-            : 'STANDBY';
       ctx.fillText(
-        `RPM: ${Math.round(flywheel.rpm)} | ${Math.round(generator.outputKw)} kW | SENSOR: ${Math.round(
-          bolometer.temperature
-        )}°C (${sensorStatus}) | COOLANT: ${Math.round(bolometer.coolant)}% | LMB: SCAN | C/RMB: COOL`,
+        `RPM: ${Math.round(flywheel.rpm)} | ${Math.round(generator.outputKw)} kW | TARGETS: ${detectedCount}/${
+          targets.length
+        } | SENSOR: ${Math.round(bolometer.temperature)}°C | Q/E: SPOTLIGHT | LMB: SCAN | C/RMB: COOL`,
         24,
         36
       );
@@ -150,6 +173,7 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
+      spotlight.render(ctx);
       generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       bolometer.render(ctx, elapsed);
