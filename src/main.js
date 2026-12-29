@@ -5,6 +5,7 @@ import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
 import { TurbineSystem } from './simulation/TurbineSystem.js';
 import { SensorSystem } from './simulation/SensorSystem.js';
+import { HazardSystem } from './simulation/HazardSystem.js';
 import { getLevelById } from './levels/LevelRegistry.js';
 
 function bootstrap() {
@@ -13,7 +14,8 @@ function bootstrap() {
   const environment = new EnvironmentRenderer();
   const turbine = new TurbineSystem();
   const sensors = new SensorSystem();
-  let currentLevel = getLevelById(1);
+  const hazards = new HazardSystem();
+  let currentLevel = getLevelById(3);
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -32,9 +34,10 @@ function bootstrap() {
     currentLevel = getLevelById(levelId);
     turbine.reset(currentLevel);
     sensors.loadLevel(currentLevel);
+    hazards.loadLevel(currentLevel);
   }
 
-  loadLevel(1);
+  loadLevel(3);
 
   states.register(CONFIG.STATES.MENU, {
     update(dt) {
@@ -43,7 +46,7 @@ function bootstrap() {
       turbine.generator.update(dt, turbine.flywheel);
       sensors.spotlight.update(dt);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
-        loadLevel(1);
+        loadLevel(3);
         states.transition(CONFIG.STATES.PLAYING);
       }
     },
@@ -66,7 +69,7 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 16 — COMPLETE SENSOR AIMING, THERMAL DETECTION, SPOTLIGHT & COOLING', width / 2, height - 48);
+      ctx.fillText('STAGE 17 — HEAT SOURCES, HAZARDS, OVERHEATING & RECOVERY', width / 2, height - 48);
     },
   });
 
@@ -78,6 +81,11 @@ function bootstrap() {
         extraElectricalLoad: sensors.bolometer.scanning ? 45 : 0,
       });
 
+      const hazardState = hazards.update(dt, {
+        bolometer: sensors.bolometer,
+        generatorOverloaded: telemetry.isOverloaded,
+      });
+
       environment.update(dt, telemetry.flowIntensity);
       sensors.update(dt, {
         aimX: input.mouse.x,
@@ -87,6 +95,7 @@ function bootstrap() {
         rotateLeft: input.isSpotlightLeftHeld(),
         rotateRight: input.isSpotlightRightHeld(),
         hasPower: turbine.hasSensorPower(),
+        extraHazardHeat: hazardState.hazardHeat,
       });
 
       if (input.wasRestartPressed()) {
@@ -101,8 +110,14 @@ function bootstrap() {
       const s = sensors.getStatus();
       environment.render(ctx, width, height, elapsed, t.flowIntensity);
       sensors.renderBackground(ctx);
+      hazards.renderHazards(ctx, elapsed);
       turbine.render(ctx, elapsed);
       sensors.renderForeground(ctx, elapsed, input.mouse.x, input.mouse.y, turbine.hasSensorPower());
+      hazards.renderThermalOverlay(ctx, width, height, {
+        bolometer: sensors.bolometer,
+        generatorOverloaded: t.isOverloaded,
+        elapsed,
+      });
 
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
@@ -130,6 +145,7 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
       sensors.renderBackground(ctx);
+      hazards.renderHazards(ctx, elapsed);
       turbine.render(ctx, elapsed);
       sensors.bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
