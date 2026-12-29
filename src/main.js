@@ -7,6 +7,9 @@ import { TurbineSystem } from './simulation/TurbineSystem.js';
 import { SensorSystem } from './simulation/SensorSystem.js';
 import { HazardSystem } from './simulation/HazardSystem.js';
 import { ProgressionManager } from './game/ProgressionManager.js';
+import { SoundEngine } from './audio/SoundEngine.js';
+import { HudRenderer } from './ui/HudRenderer.js';
+import { MenuRenderer } from './ui/MenuRenderer.js';
 import { LEVELS, getLevelById } from './levels/LevelRegistry.js';
 
 function bootstrap() {
@@ -17,8 +20,13 @@ function bootstrap() {
   const sensors = new SensorSystem();
   const hazards = new HazardSystem();
   const progression = new ProgressionManager();
+  const sound = new SoundEngine();
+  const hud = new HudRenderer();
+  const menus = new MenuRenderer();
+
   let currentLevel = getLevelById(1);
   let input = null;
+  let warnSoundCooldown = 0;
 
   const engine = new Engine(canvas, {
     onUpdate(dt, elapsed) {
@@ -38,48 +46,153 @@ function bootstrap() {
     sensors.loadLevel(currentLevel);
     hazards.loadLevel(currentLevel);
     progression.startLevel(currentLevel);
+    warnSoundCooldown = 0;
     states.transition(CONFIG.STATES.PLAYING);
+  }
+
+  function updateAmbientChamber(dt) {
+    environment.update(dt, 0.25);
+    turbine.flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
+    turbine.generator.update(dt, turbine.flywheel);
+    sensors.spotlight.update(dt);
+  }
+
+  function renderAmbientChamber(ctx, width, height, elapsed) {
+    environment.render(ctx, width, height, elapsed, 0.25);
+    sensors.renderBackground(ctx);
+    turbine.render(ctx, elapsed);
+    sensors.bolometer.render(ctx, elapsed);
   }
 
   states.register(CONFIG.STATES.MENU, {
     update(dt) {
-      environment.update(dt, 0.25);
-      turbine.flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
-      turbine.generator.update(dt, turbine.flywheel);
-      sensors.spotlight.update(dt);
-      if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
+      updateAmbientChamber(dt);
+      if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space')) {
+        sound.playClick();
         startLevel(1);
+        return;
+      }
+      if (input.mouse.justPressed) {
+        const hit = menus.getClickedButton(input.mouse.x, input.mouse.y);
+        if (hit === 'start') {
+          sound.playClick();
+          startLevel(1);
+        } else if (hit === 'levels') {
+          sound.playClick();
+          states.transition(CONFIG.STATES.LEVEL_SELECT);
+        } else if (hit === 'tutorial') {
+          sound.playClick();
+          states.transition(CONFIG.STATES.TUTORIAL);
+        } else if (hit === 'settings') {
+          sound.playClick();
+          states.transition(CONFIG.STATES.SETTINGS);
+        }
       }
     },
     render(ctx, width, height, elapsed) {
-      environment.render(ctx, width, height, elapsed, 0.25);
-      sensors.renderBackground(ctx);
-      turbine.render(ctx, elapsed);
-      sensors.bolometer.render(ctx, elapsed);
-      ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
-      ctx.fillRect(0, 0, width, height);
+      renderAmbientChamber(ctx, width, height, elapsed);
+      menus.renderMainMenu(ctx, width, height, {
+        mx: input.mouse.x,
+        my: input.mouse.y,
+        progression,
+      });
+    },
+  });
 
-      ctx.fillStyle = CONFIG.COLORS.copperGlow;
-      ctx.font = '700 54px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(CONFIG.TITLE, width / 2, height / 2 - 40);
+  states.register(CONFIG.STATES.LEVEL_SELECT, {
+    update(dt) {
+      updateAmbientChamber(dt);
+      if (input.wasKeyPressed('Escape')) {
+        sound.playClick();
+        states.transition(CONFIG.STATES.MENU);
+        return;
+      }
+      if (input.mouse.justPressed) {
+        const hit = menus.getClickedButton(input.mouse.x, input.mouse.y);
+        if (hit === 'back') {
+          sound.playClick();
+          states.transition(CONFIG.STATES.MENU);
+        } else if (hit && hit.startsWith('level_')) {
+          const id = Number(hit.replace('level_', ''));
+          sound.playClick();
+          startLevel(id);
+        }
+      }
+    },
+    render(ctx, width, height, elapsed) {
+      renderAmbientChamber(ctx, width, height, elapsed);
+      menus.renderLevelSelect(ctx, width, height, {
+        mx: input.mouse.x,
+        my: input.mouse.y,
+        progression,
+        demoUnlockAll: sound.demoUnlockAll,
+      });
+    },
+  });
 
-      ctx.fillStyle = CONFIG.COLORS.text;
-      ctx.font = '500 20px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('PRESS ENTER, SPACE, OR CLICK TO START CAMPAIGN', width / 2, height / 2 + 24);
+  states.register(CONFIG.STATES.TUTORIAL, {
+    update(dt) {
+      updateAmbientChamber(dt);
+      if (input.wasKeyPressed('Escape') || input.wasKeyPressed('Enter')) {
+        sound.playClick();
+        states.transition(CONFIG.STATES.MENU);
+        return;
+      }
+      if (input.mouse.justPressed && menus.getClickedButton(input.mouse.x, input.mouse.y) === 'back') {
+        sound.playClick();
+        states.transition(CONFIG.STATES.MENU);
+      }
+    },
+    render(ctx, width, height, elapsed) {
+      renderAmbientChamber(ctx, width, height, elapsed);
+      menus.renderTutorial(ctx, width, height, { mx: input.mouse.x, my: input.mouse.y });
+    },
+  });
 
-      ctx.fillStyle = CONFIG.COLORS.textDim;
-      ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText(
-        `UNLOCKED: LEVEL ${progression.unlockedLevel}/${LEVELS.length} | CAMPAIGN SCORE: ${progression.getCampaignTotalScore()}`,
-        width / 2,
-        height - 48
-      );
+  states.register(CONFIG.STATES.SETTINGS, {
+    update(dt) {
+      updateAmbientChamber(dt);
+      if (input.wasKeyPressed('Escape')) {
+        sound.playClick();
+        states.transition(CONFIG.STATES.MENU);
+        return;
+      }
+      if (input.mouse.justPressed) {
+        const hit = menus.getClickedButton(input.mouse.x, input.mouse.y);
+        if (hit === 'toggle_mute') {
+          sound.muted = !sound.muted;
+          sound.saveSettings();
+          sound.playClick();
+        } else if (hit === 'cycle_volume') {
+          const steps = [0.25, 0.5, 0.75, 1.0];
+          const next = steps.find((v) => v > sound.volume + 0.05) ?? steps[0];
+          sound.volume = next;
+          sound.saveSettings();
+          sound.playClick();
+        } else if (hit === 'toggle_demo') {
+          sound.demoUnlockAll = !sound.demoUnlockAll;
+          sound.saveSettings();
+          sound.playClick();
+        } else if (hit === 'back') {
+          sound.playClick();
+          states.transition(CONFIG.STATES.MENU);
+        }
+      }
+    },
+    render(ctx, width, height, elapsed) {
+      renderAmbientChamber(ctx, width, height, elapsed);
+      menus.renderSettings(ctx, width, height, {
+        mx: input.mouse.x,
+        my: input.mouse.y,
+        sound,
+      });
     },
   });
 
   states.register(CONFIG.STATES.PLAYING, {
     update(dt) {
+      warnSoundCooldown = Math.max(0, warnSoundCooldown - dt);
+
       const telemetry = turbine.update(dt, {
         throttle: input.isThrottleHeld(),
         brake: input.isBrakeHeld(),
@@ -103,28 +216,41 @@ function bootstrap() {
         extraHazardHeat: hazardState.hazardHeat,
       });
 
+      if (sensorStatus.newlyDetected > 0) {
+        sound.playLockOn();
+      }
+      if ((telemetry.isWarning || sensorStatus.overheated) && warnSoundCooldown <= 0) {
+        sound.playWarning();
+        warnSoundCooldown = 1.6;
+      }
+
       const outcome = progression.update(dt, {
         turbineTelemetry: telemetry,
         sensorStatus,
       });
 
       if (outcome === 'LEVEL_COMPLETE') {
+        sound.playVictory();
         states.transition(CONFIG.STATES.LEVEL_COMPLETE);
         return;
       }
       if (outcome === 'VICTORY') {
+        sound.playVictory();
         states.transition(CONFIG.STATES.VICTORY);
         return;
       }
       if (outcome === 'GAME_OVER') {
+        sound.playFail();
         states.transition(CONFIG.STATES.GAME_OVER);
         return;
       }
 
       if (input.wasRestartPressed()) {
+        sound.playClick();
         startLevel(currentLevel.id);
       }
       if (input.wasPausePressed()) {
+        sound.playClick();
         states.transition(CONFIG.STATES.PAUSED);
       }
     },
@@ -141,29 +267,26 @@ function bootstrap() {
         generatorOverloaded: t.isOverloaded,
         elapsed,
       });
-
-      ctx.fillStyle = CONFIG.COLORS.text;
-      ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        `LVL ${currentLevel.id}: ${currentLevel.name} | TIME: ${Math.ceil(progression.timeRemaining)}s | ENERGY: ${t.totalEnergy.toFixed(
-          1
-        )}/${currentLevel.energyGoal} kWh | TARGETS: ${s.detectedCount}/${s.totalTargets} | INTEGRITY: ${Math.round(
-          t.integrity
-        )}%`,
-        24,
-        36
-      );
+      hud.render(ctx, width, height, {
+        level: currentLevel,
+        telemetry: t,
+        sensorStatus: s,
+        timeRemaining: progression.timeRemaining,
+        muted: sound.muted,
+      });
     },
   });
 
   states.register(CONFIG.STATES.PAUSED, {
     update() {
       if (input.wasPausePressed() || input.wasKeyPressed('Enter')) {
+        sound.playClick();
         states.transition(CONFIG.STATES.PLAYING);
       } else if (input.wasRestartPressed()) {
+        sound.playClick();
         startLevel(currentLevel.id);
       } else if (input.wasKeyPressed('KeyM')) {
+        sound.playClick();
         states.transition(CONFIG.STATES.MENU);
       }
     },
@@ -190,10 +313,13 @@ function bootstrap() {
   states.register(CONFIG.STATES.LEVEL_COMPLETE, {
     update() {
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
+        sound.playClick();
         startLevel(Math.min(LEVELS.length, currentLevel.id + 1));
       } else if (input.wasRestartPressed()) {
+        sound.playClick();
         startLevel(currentLevel.id);
       } else if (input.wasKeyPressed('KeyM')) {
+        sound.playClick();
         states.transition(CONFIG.STATES.MENU);
       }
     },
@@ -228,9 +354,16 @@ function bootstrap() {
 
   states.register(CONFIG.STATES.GAME_OVER, {
     update() {
-      if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.wasRestartPressed() || input.mouse.justPressed) {
+      if (
+        input.wasKeyPressed('Enter') ||
+        input.wasKeyPressed('Space') ||
+        input.wasRestartPressed() ||
+        input.mouse.justPressed
+      ) {
+        sound.playClick();
         startLevel(currentLevel.id);
       } else if (input.wasKeyPressed('KeyM')) {
+        sound.playClick();
         states.transition(CONFIG.STATES.MENU);
       }
     },
@@ -266,6 +399,7 @@ function bootstrap() {
   states.register(CONFIG.STATES.VICTORY, {
     update() {
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
+        sound.playClick();
         states.transition(CONFIG.STATES.MENU);
       }
     },
