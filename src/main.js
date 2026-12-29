@@ -5,6 +5,7 @@ import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
 import { Flywheel } from './simulation/Flywheel.js';
 import { TorqueController } from './simulation/TorqueController.js';
+import { GeneratorCoil } from './simulation/GeneratorCoil.js';
 
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
@@ -12,6 +13,7 @@ function bootstrap() {
   const environment = new EnvironmentRenderer();
   const flywheel = new Flywheel(440, 385, 154);
   const torqueController = new TorqueController();
+  const generator = new GeneratorCoil(178, 458);
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -30,14 +32,17 @@ function bootstrap() {
     update(dt) {
       environment.update(dt, 0.25);
       flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
+      generator.update(dt, flywheel);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
         flywheel.reset();
         torqueController.reset();
+        generator.reset();
         states.transition(CONFIG.STATES.PLAYING);
       }
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.25);
+      generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
       ctx.fillRect(0, 0, width, height);
@@ -53,7 +58,7 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 06 — BACKSPIN TORQUE & TORQUE SPIKES', width / 2, height - 48);
+      ctx.fillText('STAGE 07 — GENERATOR COIL & ELECTRICAL OUTPUT', width / 2, height - 48);
     },
   });
 
@@ -66,10 +71,12 @@ function bootstrap() {
 
       environment.update(dt, flow);
       flywheel.update(dt, { throttle, brake, externalTorque: torque.externalTorque });
+      generator.update(dt, flywheel);
 
       if (input.wasRestartPressed()) {
         flywheel.reset();
         torqueController.reset();
+        generator.reset();
       }
       if (input.wasPausePressed()) {
         states.transition(CONFIG.STATES.PAUSED);
@@ -78,6 +85,7 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       const flow = input.isThrottleHeld() ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
       environment.render(ctx, width, height, elapsed, flow);
+      generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       torqueController.render(ctx, flywheel);
 
@@ -85,17 +93,10 @@ function bootstrap() {
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
-      const bandStatus = flywheel.isInOptimalBand()
-        ? 'OPTIMAL'
-        : flywheel.rpm < 0
-          ? 'BACKSPIN!'
-          : flywheel.rpm > flywheel.optimalMax
-            ? 'OVERSPEED'
-            : 'LOW';
       ctx.fillText(
-        `RPM: ${Math.round(flywheel.rpm)} (${bandStatus}) | BACKSPIN: ${Math.round(
-          Math.abs(torqueController.currentTorque)
-        )} Nm | STRESS: ${Math.round(torqueController.stress)}% | W: THROTTLE | S/SPACE: BRAKE`,
+        `RPM: ${Math.round(flywheel.rpm)} | OUTPUT: ${Math.round(generator.outputKw)} kW | ENERGY: ${generator.totalEnergy.toFixed(
+          1
+        )} kWh | COIL: ${Math.round(generator.coilTemp)}°C | W: THROTTLE | S/SPACE: BRAKE`,
         24,
         36
       );
@@ -124,6 +125,7 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
+      generator.render(ctx, flywheel, elapsed);
       flywheel.render(ctx);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
       ctx.fillRect(0, 0, width, height);
