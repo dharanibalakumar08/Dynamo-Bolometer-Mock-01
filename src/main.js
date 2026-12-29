@@ -65,6 +65,9 @@ function bootstrap() {
   }
 
   states.register(CONFIG.STATES.MENU, {
+    enter() {
+      menus.clearButtons();
+    },
     update(dt) {
       updateAmbientChamber(dt);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space')) {
@@ -100,6 +103,9 @@ function bootstrap() {
   });
 
   states.register(CONFIG.STATES.LEVEL_SELECT, {
+    enter() {
+      menus.clearButtons();
+    },
     update(dt) {
       updateAmbientChamber(dt);
       if (input.wasKeyPressed('Escape')) {
@@ -131,6 +137,9 @@ function bootstrap() {
   });
 
   states.register(CONFIG.STATES.TUTORIAL, {
+    enter() {
+      menus.clearButtons();
+    },
     update(dt) {
       updateAmbientChamber(dt);
       if (input.wasKeyPressed('Escape') || input.wasKeyPressed('Enter')) {
@@ -150,6 +159,9 @@ function bootstrap() {
   });
 
   states.register(CONFIG.STATES.SETTINGS, {
+    enter() {
+      menus.clearButtons();
+    },
     update(dt) {
       updateAmbientChamber(dt);
       if (input.wasKeyPressed('Escape')) {
@@ -245,6 +257,10 @@ function bootstrap() {
         return;
       }
 
+      if (input.wasKeyPressed('KeyM')) {
+        sound.muted = !sound.muted;
+        sound.saveSettings();
+      }
       if (input.wasRestartPressed()) {
         sound.playClick();
         startLevel(currentLevel.id);
@@ -257,11 +273,22 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       const t = turbine.getTelemetry();
       const s = sensors.getStatus();
+
+      // Subtle mechanical chamber vibration during active torque spikes
+      ctx.save();
+      if (t.isSpiking) {
+        const shakeX = Math.sin(elapsed * 58) * 1.8;
+        const shakeY = Math.cos(elapsed * 64) * 1.4;
+        ctx.translate(shakeX, shakeY);
+      }
+
       environment.render(ctx, width, height, elapsed, t.flowIntensity);
       sensors.renderBackground(ctx);
       hazards.renderHazards(ctx, elapsed);
       turbine.render(ctx, elapsed);
       sensors.renderForeground(ctx, elapsed, input.mouse.x, input.mouse.y, turbine.hasSensorPower());
+      ctx.restore();
+
       hazards.renderThermalOverlay(ctx, width, height, {
         bolometer: sensors.bolometer,
         generatorOverloaded: t.isOverloaded,

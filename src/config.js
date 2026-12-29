@@ -1,6 +1,6 @@
 export const CONFIG = {
   TITLE: 'DYNAMO BOLOMETER',
-  VERSION: '0.1.0',
+  VERSION: '1.0.0',
   WIDTH: 1280,
   HEIGHT: 720,
   ASPECT_RATIO: 16 / 9,
