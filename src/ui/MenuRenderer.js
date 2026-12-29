@@ -121,7 +121,7 @@ export class MenuRenderer {
       const unlocked = demoUnlockAll || lvl.id <= progression.unlockedLevel;
       const best = progression.bestScores[lvl.id] || 0;
       const sub = unlocked
-        ? `GOAL: ${lvl.energyGoal} kWh | ${lvl.targets.length} TARGETS | BEST: ${best}`
+        ? `${lvl.objectiveTitle} | BEST: ${best}`
         : 'LOCKED — COMPLETE PREVIOUS CHAMBER';
       this.registerButton(`level_${lvl.id}`, x, y, cardW, cardH, `${lvl.id}. ${lvl.name.toUpperCase()}`, {
         accent: lvl.id === progression.unlockedLevel,
@@ -172,11 +172,11 @@ export class MenuRenderer {
         ],
       },
       {
-        title: '4. SENSOR COOLING & HAZARDS',
+        title: '4. EMERGENCY COOLING & HAZARDS',
         lines: [
-          'Scanning heat sources and active flare vents raises sensor temp.',
-          'Hold C / SHIFT / RIGHT-CLICK to purge cryo-coolant.',
-          'If sensor overheats (100°C), cool it below 60°C to resume.',
+          'Aim at overheating components & hold C / SHIFT / RMB to cool them.',
+          'Cool overheating units to SAFE (28°C) before they hit 100°C meltdown.',
+          'If your bolometer overheats, hold coolant until it drops below 60°C.',
         ],
       },
     ];

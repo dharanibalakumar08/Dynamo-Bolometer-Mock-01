@@ -6,6 +6,7 @@ import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
 import { TurbineSystem } from './simulation/TurbineSystem.js';
 import { SensorSystem } from './simulation/SensorSystem.js';
 import { HazardSystem } from './simulation/HazardSystem.js';
+import { CoolingSystem } from './simulation/CoolingSystem.js';
 import { ProgressionManager } from './game/ProgressionManager.js';
 import { SoundEngine } from './audio/SoundEngine.js';
 import { HudRenderer } from './ui/HudRenderer.js';
@@ -19,6 +20,7 @@ function bootstrap() {
   const turbine = new TurbineSystem();
   const sensors = new SensorSystem();
   const hazards = new HazardSystem();
+  const cooling = new CoolingSystem();
   const progression = new ProgressionManager();
   const sound = new SoundEngine();
   const hud = new HudRenderer();
@@ -45,6 +47,7 @@ function bootstrap() {
     turbine.reset(currentLevel);
     sensors.loadLevel(currentLevel);
     hazards.loadLevel(currentLevel);
+    cooling.loadLevel(currentLevel);
     progression.startLevel(currentLevel);
     warnSoundCooldown = 0;
     states.transition(CONFIG.STATES.PLAYING);
@@ -228,10 +231,17 @@ function bootstrap() {
         extraHazardHeat: hazardState.hazardHeat,
       });
 
-      if (sensorStatus.newlyDetected > 0) {
+      const coolingStatus = cooling.update(dt, {
+        bolometer: sensors.bolometer,
+        aimX: input.mouse.x,
+        aimY: input.mouse.y,
+        coolHeld: input.isCoolantHeld(),
+      });
+
+      if (sensorStatus.newlyDetected > 0 || coolingStatus.newlyCooled > 0) {
         sound.playLockOn();
       }
-      if ((telemetry.isWarning || sensorStatus.overheated) && warnSoundCooldown <= 0) {
+      if ((telemetry.isWarning || sensorStatus.overheated || coolingStatus.maxTemp >= 82) && warnSoundCooldown <= 0) {
         sound.playWarning();
         warnSoundCooldown = 1.6;
       }
@@ -239,6 +249,7 @@ function bootstrap() {
       const outcome = progression.update(dt, {
         turbineTelemetry: telemetry,
         sensorStatus,
+        coolingStatus,
       });
 
       if (outcome === 'LEVEL_COMPLETE') {
@@ -273,8 +284,13 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       const t = turbine.getTelemetry();
       const s = sensors.getStatus();
+      const c = cooling.getStatus();
+      const objectiveItems = progression.getObjectiveItems({
+        turbineTelemetry: t,
+        sensorStatus: s,
+        coolingStatus: c,
+      });
 
-      // Subtle mechanical chamber vibration during active torque spikes
       ctx.save();
       if (t.isSpiking) {
         const shakeX = Math.sin(elapsed * 58) * 1.8;
@@ -285,6 +301,7 @@ function bootstrap() {
       environment.render(ctx, width, height, elapsed, t.flowIntensity);
       sensors.renderBackground(ctx);
       hazards.renderHazards(ctx, elapsed);
+      cooling.render(ctx, sensors.bolometer, elapsed);
       turbine.render(ctx, elapsed);
       sensors.renderForeground(ctx, elapsed, input.mouse.x, input.mouse.y, turbine.hasSensorPower());
       ctx.restore();
@@ -297,7 +314,7 @@ function bootstrap() {
       hud.render(ctx, width, height, {
         level: currentLevel,
         telemetry: t,
-        sensorStatus: s,
+        objectiveItems,
         timeRemaining: progression.timeRemaining,
         muted: sound.muted,
       });
@@ -321,6 +338,7 @@ function bootstrap() {
       environment.render(ctx, width, height, elapsed, 0.1);
       sensors.renderBackground(ctx);
       hazards.renderHazards(ctx, elapsed);
+      cooling.render(ctx, sensors.bolometer, elapsed);
       turbine.render(ctx, elapsed);
       sensors.bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
@@ -368,7 +386,7 @@ function bootstrap() {
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '500 16px Consolas, monospace';
       ctx.fillText(
-        `TIME BONUS: +${r.timeBonus} | INTEGRITY: +${r.integrityBonus} | OPTIMAL RPM: +${r.optimalBonus} | SPIKES: +${r.spikeBonus}`,
+        `TIME BONUS: +${r.timeBonus} | INTEGRITY: +${r.integrityBonus} | OPTIMAL RPM: +${r.optimalBonus} | MASTERY: +${r.spikeBonus}`,
         width / 2,
         height / 2 + 12
       );
@@ -410,12 +428,8 @@ function bootstrap() {
       ctx.fillText(r.reason, width / 2, height / 2 - 14);
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
-      ctx.font = '500 16px Consolas, monospace';
-      ctx.fillText(
-        `ENERGY: ${r.energy.toFixed(1)}/${r.energyGoal} kWh   |   TARGETS: ${r.detected}/${r.totalTargets}`,
-        width / 2,
-        height / 2 + 24
-      );
+      ctx.font = '500 14px Consolas, monospace';
+      ctx.fillText(r.summary || '', width / 2, height / 2 + 24);
 
       ctx.fillStyle = CONFIG.COLORS.copperGlow;
       ctx.font = '600 18px "Segoe UI", system-ui, sans-serif';

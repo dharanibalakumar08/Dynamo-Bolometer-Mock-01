@@ -1,16 +1,16 @@
 import { CONFIG } from '../config.js';
 
 export class HudRenderer {
-  render(ctx, width, height, { level, telemetry, sensorStatus, timeRemaining, muted }) {
+  render(ctx, width, height, { level, telemetry, objectiveItems, timeRemaining, muted }) {
     ctx.save();
 
     // Top industrial telemetry header
-    ctx.fillStyle = 'rgba(9, 14, 22, 0.9)';
-    ctx.fillRect(0, 0, width, 54);
+    ctx.fillStyle = 'rgba(9, 14, 22, 0.92)';
+    ctx.fillRect(0, 0, width, 56);
     ctx.fillStyle = '#24344a';
-    ctx.fillRect(0, 53, width, 2);
+    ctx.fillRect(0, 55, width, 2);
 
-    // Level badge
+    // Level badge + RPM/kW
     ctx.fillStyle = CONFIG.COLORS.copperGlow;
     ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'left';
@@ -23,31 +23,28 @@ export class HudRenderer {
         telemetry.outputKw
       )} kW`,
       18,
-      42
+      43
     );
 
-    // Energy Goal Bar
-    const energyPct = Math.min(1, telemetry.totalEnergy / Math.max(1, level.energyGoal));
-    this._drawMeter(ctx, 320, 12, 230, 30, 'ENERGY GOAL', energyPct, {
-      fill: energyPct >= 1 ? CONFIG.COLORS.safe : CONFIG.COLORS.copperGlow,
-      valueText: `${telemetry.totalEnergy.toFixed(0)}/${level.energyGoal} kWh`,
-    });
+    // Dynamic Mission Objectives Area (x: 295 .. 785)
+    const items = objectiveItems || [];
+    const areaX = 295;
+    const areaW = 490;
+    const gap = 8;
+    const count = Math.max(1, items.length);
+    const meterW = (areaW - gap * (count - 1)) / count;
 
-    // Thermal Targets Pill
-    const targetDone = sensorStatus.allDetected;
-    ctx.fillStyle = '#111927';
-    ctx.fillRect(574, 12, 165, 30);
-    ctx.strokeStyle = targetDone ? CONFIG.COLORS.safe : '#33465f';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(574, 12, 165, 30);
-    ctx.fillStyle = targetDone ? CONFIG.COLORS.safe : CONFIG.COLORS.cyan;
-    ctx.font = '700 13px Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText(`TARGETS: ${sensorStatus.detectedCount} / ${sensorStatus.totalTargets}`, 574 + 82, 32);
+    items.forEach((item, idx) => {
+      const mx = areaX + idx * (meterW + gap);
+      this._drawMeter(ctx, mx, 11, meterW, 34, item.label, item.pct, {
+        fill: item.done ? CONFIG.COLORS.safe : CONFIG.COLORS.cyan,
+        valueText: item.done ? 'DONE' : item.valueText,
+      });
+    });
 
     // Turbine Integrity Bar
     const intPct = telemetry.integrity / 100;
-    this._drawMeter(ctx, 760, 12, 195, 30, 'INTEGRITY', intPct, {
+    this._drawMeter(ctx, 800, 11, 165, 34, 'INTEGRITY', intPct, {
       fill: intPct < 0.35 ? CONFIG.COLORS.thermalCrit : intPct < 0.65 ? CONFIG.COLORS.copperGlow : CONFIG.COLORS.safe,
       valueText: `${Math.round(telemetry.integrity)}%`,
     });
@@ -55,10 +52,10 @@ export class HudRenderer {
     // Shift Countdown Timer
     const lowTime = timeRemaining <= 20;
     ctx.fillStyle = lowTime ? 'rgba(127, 29, 29, 0.7)' : '#111927';
-    ctx.fillRect(976, 12, 118, 30);
+    ctx.fillRect(978, 11, 96, 34);
     ctx.strokeStyle = lowTime ? CONFIG.COLORS.thermalCrit : '#33465f';
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(976, 12, 118, 30);
+    ctx.strokeRect(978, 11, 96, 34);
     ctx.fillStyle = lowTime ? '#fca5a5' : CONFIG.COLORS.text;
     ctx.font = '700 15px Consolas, monospace';
     ctx.textAlign = 'center';
@@ -66,16 +63,16 @@ export class HudRenderer {
     const secs = Math.floor(timeRemaining % 60)
       .toString()
       .padStart(2, '0');
-    ctx.fillText(`${mins}:${secs}`, 976 + 59, 32);
+    ctx.fillText(`${mins}:${secs}`, 978 + 48, 33);
 
-    // Quick status badges (Audio / Pause)
+    // Quick status badges
     ctx.fillStyle = CONFIG.COLORS.textDim;
     ctx.font = '600 11px Consolas, monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(`${muted ? 'AUDIO: OFF' : 'AUDIO: ON'}  |  [P] PAUSE  |  [R] RESET`, width - 18, 31);
+    ctx.fillText(`${muted ? 'AUDIO: OFF' : 'AUDIO: ON'} | [P] PAUSE | [R] RESET`, width - 16, 32);
 
-    // Bottom control legend & level hint bar
-    ctx.fillStyle = 'rgba(9, 14, 22, 0.86)';
+    // Bottom control legend & mission hint bar
+    ctx.fillStyle = 'rgba(9, 14, 22, 0.88)';
     ctx.fillRect(0, height - 34, width, 34);
     ctx.fillStyle = CONFIG.COLORS.textDim;
     ctx.font = '500 12px Consolas, monospace';
@@ -88,7 +85,7 @@ export class HudRenderer {
   _drawMeter(ctx, x, y, w, h, label, pct, { fill, valueText }) {
     ctx.fillStyle = '#111927';
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#33465f';
+    ctx.strokeStyle = pct >= 1 ? CONFIG.COLORS.safe : '#33465f';
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x, y, w, h);
 
@@ -99,11 +96,11 @@ export class HudRenderer {
     ctx.fillStyle = CONFIG.COLORS.textDim;
     ctx.font = '600 10px Consolas, monospace';
     ctx.textAlign = 'left';
-    ctx.fillText(label, x + 6, y + 14);
+    ctx.fillText(label, x + 6, y + 15);
 
-    ctx.fillStyle = CONFIG.COLORS.text;
+    ctx.fillStyle = pct >= 1 ? CONFIG.COLORS.safe : CONFIG.COLORS.text;
     ctx.font = '700 11px Consolas, monospace';
     ctx.textAlign = 'right';
-    ctx.fillText(valueText, x + w - 6, y + 14);
+    ctx.fillText(valueText, x + w - 6, y + 15);
   }
 }
