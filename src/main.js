@@ -4,12 +4,14 @@ import { InputManager } from './engine/InputManager.js';
 import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
 import { Flywheel } from './simulation/Flywheel.js';
+import { TorqueController } from './simulation/TorqueController.js';
 
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
   const states = new StateMachine();
   const environment = new EnvironmentRenderer();
   const flywheel = new Flywheel(440, 385, 154);
+  const torqueController = new TorqueController();
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -30,6 +32,7 @@ function bootstrap() {
       flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
         flywheel.reset();
+        torqueController.reset();
         states.transition(CONFIG.STATES.PLAYING);
       }
     },
@@ -50,7 +53,7 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 05 — FLYWHEEL ROTATION, RPM & BRAKING', width / 2, height - 48);
+      ctx.fillText('STAGE 06 — BACKSPIN TORQUE & TORQUE SPIKES', width / 2, height - 48);
     },
   });
 
@@ -58,12 +61,15 @@ function bootstrap() {
     update(dt) {
       const throttle = input.isThrottleHeld();
       const brake = input.isBrakeHeld();
+      const torque = torqueController.update(dt, flywheel);
       const flow = throttle ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
+
       environment.update(dt, flow);
-      flywheel.update(dt, { throttle, brake });
+      flywheel.update(dt, { throttle, brake, externalTorque: torque.externalTorque });
 
       if (input.wasRestartPressed()) {
         flywheel.reset();
+        torqueController.reset();
       }
       if (input.wasPausePressed()) {
         states.transition(CONFIG.STATES.PAUSED);
@@ -73,14 +79,23 @@ function bootstrap() {
       const flow = input.isThrottleHeld() ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
       environment.render(ctx, width, height, elapsed, flow);
       flywheel.render(ctx);
+      torqueController.render(ctx, flywheel);
 
       // Top telemetry bar
       ctx.fillStyle = CONFIG.COLORS.text;
-      ctx.font = '600 16px "Segoe UI", system-ui, sans-serif';
+      ctx.font = '600 15px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
-      const bandStatus = flywheel.isInOptimalBand() ? 'OPTIMAL' : flywheel.rpm > flywheel.optimalMax ? 'OVERSPEED' : 'LOW';
+      const bandStatus = flywheel.isInOptimalBand()
+        ? 'OPTIMAL'
+        : flywheel.rpm < 0
+          ? 'BACKSPIN!'
+          : flywheel.rpm > flywheel.optimalMax
+            ? 'OVERSPEED'
+            : 'LOW';
       ctx.fillText(
-        `RPM: ${Math.round(flywheel.rpm)} (${bandStatus}) | BRAKE HEAT: ${Math.round(flywheel.brakeHeat)}% | W: THROTTLE | S/SPACE: BRAKE | R: RESET`,
+        `RPM: ${Math.round(flywheel.rpm)} (${bandStatus}) | BACKSPIN: ${Math.round(
+          Math.abs(torqueController.currentTorque)
+        )} Nm | STRESS: ${Math.round(torqueController.stress)}% | W: THROTTLE | S/SPACE: BRAKE`,
         24,
         36
       );
