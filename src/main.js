@@ -4,9 +4,7 @@ import { InputManager } from './engine/InputManager.js';
 import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
 import { TurbineSystem } from './simulation/TurbineSystem.js';
-import { BolometerSensor } from './simulation/BolometerSensor.js';
-import { SpotlightSystem } from './simulation/SpotlightSystem.js';
-import { ThermalTarget } from './simulation/ThermalTarget.js';
+import { SensorSystem } from './simulation/SensorSystem.js';
 import { getLevelById } from './levels/LevelRegistry.js';
 
 function bootstrap() {
@@ -14,10 +12,8 @@ function bootstrap() {
   const states = new StateMachine();
   const environment = new EnvironmentRenderer();
   const turbine = new TurbineSystem();
-  const bolometer = new BolometerSensor(640, 626);
-  const spotlight = new SpotlightSystem(880, 60);
+  const sensors = new SensorSystem();
   let currentLevel = getLevelById(1);
-  let targets = [];
   let input = null;
 
   const engine = new Engine(canvas, {
@@ -35,9 +31,7 @@ function bootstrap() {
   function loadLevel(levelId = 1) {
     currentLevel = getLevelById(levelId);
     turbine.reset(currentLevel);
-    bolometer.reset(currentLevel.bolometer);
-    spotlight.reset(currentLevel.spotlight);
-    targets = currentLevel.targets.map((t) => new ThermalTarget(t));
+    sensors.loadLevel(currentLevel);
   }
 
   loadLevel(1);
@@ -47,7 +41,7 @@ function bootstrap() {
       environment.update(dt, 0.25);
       turbine.flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
       turbine.generator.update(dt, turbine.flywheel);
-      spotlight.update(dt);
+      sensors.spotlight.update(dt);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
         loadLevel(1);
         states.transition(CONFIG.STATES.PLAYING);
@@ -55,9 +49,9 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.25);
-      spotlight.render(ctx);
+      sensors.renderBackground(ctx);
       turbine.render(ctx, elapsed);
-      bolometer.render(ctx, elapsed);
+      sensors.bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
       ctx.fillRect(0, 0, width, height);
 
@@ -72,7 +66,7 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 15 — INTEGRATED TURBINE PHYSICS, RPM, TORQUE & GENERATION', width / 2, height - 48);
+      ctx.fillText('STAGE 16 — COMPLETE SENSOR AIMING, THERMAL DETECTION, SPOTLIGHT & COOLING', width / 2, height - 48);
     },
   });
 
@@ -81,27 +75,17 @@ function bootstrap() {
       const telemetry = turbine.update(dt, {
         throttle: input.isThrottleHeld(),
         brake: input.isBrakeHeld(),
-        extraElectricalLoad: bolometer.scanning ? 45 : 0,
+        extraElectricalLoad: sensors.bolometer.scanning ? 45 : 0,
       });
 
       environment.update(dt, telemetry.flowIntensity);
-      spotlight.update(dt, {
-        rotateLeft: input.isSpotlightLeftHeld(),
-        rotateRight: input.isSpotlightRightHeld(),
-      });
-
-      let ambientHeat = 0;
-      for (const target of targets) {
-        const res = target.update(dt, { bolometer, spotlight });
-        ambientHeat += res.radiatedHeat;
-      }
-
-      bolometer.update(dt, {
+      sensors.update(dt, {
         aimX: input.mouse.x,
         aimY: input.mouse.y,
         scanHeld: input.mouse.down,
         coolHeld: input.isCoolantHeld(),
-        ambientHeat,
+        rotateLeft: input.isSpotlightLeftHeld(),
+        rotateRight: input.isSpotlightRightHeld(),
         hasPower: turbine.hasSensorPower(),
       });
 
@@ -114,43 +98,24 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       const t = turbine.getTelemetry();
+      const s = sensors.getStatus();
       environment.render(ctx, width, height, elapsed, t.flowIntensity);
-      spotlight.render(ctx);
-      for (const target of targets) {
-        target.render(ctx);
-      }
+      sensors.renderBackground(ctx);
       turbine.render(ctx, elapsed);
-      bolometer.render(ctx, elapsed);
+      sensors.renderForeground(ctx, elapsed, input.mouse.x, input.mouse.y, turbine.hasSensorPower());
 
-      const detectedCount = targets.filter((item) => item.detected).length;
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
         `LVL ${currentLevel.id}: ${currentLevel.name} | RPM: ${Math.round(t.rpm)} | ${Math.round(
           t.outputKw
-        )} kW | ENERGY: ${t.totalEnergy.toFixed(1)}/${currentLevel.energyGoal} kWh | INTEGRITY: ${Math.round(
-          t.integrity
-        )}% | TARGETS: ${detectedCount}/${targets.length}`,
+        )} kW | ENERGY: ${t.totalEnergy.toFixed(1)}/${currentLevel.energyGoal} kWh | TARGETS: ${s.detectedCount}/${
+          s.totalTargets
+        } | SENSOR: ${Math.round(s.temperature)}°C | COOLANT: ${Math.round(s.coolant)}%`,
         24,
         36
       );
-
-      // Aim reticle
-      const { x, y } = input.mouse;
-      ctx.strokeStyle = bolometer.overheated
-        ? CONFIG.COLORS.thermalCrit
-        : bolometer.scanning
-          ? CONFIG.COLORS.copperGlow
-          : CONFIG.COLORS.cyan;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(x, y, 16, 0, Math.PI * 2);
-      ctx.moveTo(x - 24, y);
-      ctx.lineTo(x + 24, y);
-      ctx.moveTo(x, y - 24);
-      ctx.lineTo(x, y + 24);
-      ctx.stroke();
     },
   });
 
@@ -164,9 +129,9 @@ function bootstrap() {
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
-      spotlight.render(ctx);
+      sensors.renderBackground(ctx);
       turbine.render(ctx, elapsed);
-      bolometer.render(ctx, elapsed);
+      sensors.bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
       ctx.fillRect(0, 0, width, height);
 
