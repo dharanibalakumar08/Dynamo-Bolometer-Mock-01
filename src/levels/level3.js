@@ -1,0 +1,51 @@
+export const LEVEL_3 = {
+  id: 3,
+  name: 'Thermal Hunt',
+  subtitle: 'Spotlight Sweep & Drifting Heat Signatures',
+  description: 'Steer the gantry spotlight to expose 5 hidden drifting heat sources without overheating the bolometer.',
+  timeLimit: 115,
+  energyGoal: 260,
+  flywheel: {
+    initialRpm: 200,
+    maxRpm: 1200,
+    optimalMin: 560,
+    optimalMax: 830,
+    throttlePower: 350,
+    brakePower: 460,
+    drag: 0.32,
+  },
+  torque: {
+    baseBackspin: 56,
+    spikeEnabled: true,
+    initialDelay: 5.0,
+    spikeIntervalMin: 7.0,
+    spikeIntervalMax: 10.0,
+    spikeWarningTime: 1.8,
+    spikeDuration: 2.3,
+    spikeMagnitude: 280,
+  },
+  generator: {
+    maxOutputKw: 880,
+  },
+  bolometer: {
+    range: 560,
+    beamHalfAngle: 0.13,
+  },
+  spotlight: {
+    enabled: true,
+    autoSpeed: 0.48,
+    halfAngle: 0.19,
+    range: 630,
+  },
+  targets: [
+    { id: 'L3-A', x: 785, y: 185, radius: 24, heatOutput: 22, driftRadius: 34, driftSpeed: 0.65, hidden: true },
+    { id: 'L3-B', x: 1020, y: 220, radius: 23, heatOutput: 25, driftRadius: 42, driftSpeed: 0.75, hidden: true },
+    { id: 'L3-C', x: 1155, y: 355, radius: 24, heatOutput: 26, hidden: true },
+    { id: 'L3-D', x: 895, y: 405, radius: 23, heatOutput: 24, driftRadius: 36, driftSpeed: 0.7, hidden: true },
+    { id: 'L3-E', x: 1055, y: 525, radius: 23, heatOutput: 28, hidden: true },
+  ],
+  hazards: [
+    { id: 'H3-1', x: 960, y: 310, radius: 42, heatSpike: 34, cycleSeconds: 6.5, activeSeconds: 2.4 },
+  ],
+  hint: 'Steer spotlight with Q/E (or A/D) | Purge coolant (C/RMB) between hot scans | Avoid thermal flare vents',
+};
