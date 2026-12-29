@@ -3,22 +3,20 @@ import { Engine } from './engine/Engine.js';
 import { InputManager } from './engine/InputManager.js';
 import { StateMachine } from './engine/StateMachine.js';
 import { EnvironmentRenderer } from './render/EnvironmentRenderer.js';
-import { Flywheel } from './simulation/Flywheel.js';
-import { TorqueController } from './simulation/TorqueController.js';
-import { GeneratorCoil } from './simulation/GeneratorCoil.js';
+import { TurbineSystem } from './simulation/TurbineSystem.js';
 import { BolometerSensor } from './simulation/BolometerSensor.js';
 import { SpotlightSystem } from './simulation/SpotlightSystem.js';
 import { ThermalTarget } from './simulation/ThermalTarget.js';
+import { getLevelById } from './levels/LevelRegistry.js';
 
 function bootstrap() {
   const canvas = document.getElementById('game-canvas');
   const states = new StateMachine();
   const environment = new EnvironmentRenderer();
-  const flywheel = new Flywheel(440, 385, 154);
-  const torqueController = new TorqueController();
-  const generator = new GeneratorCoil(178, 458);
+  const turbine = new TurbineSystem();
   const bolometer = new BolometerSensor(640, 626);
   const spotlight = new SpotlightSystem(880, 60);
+  let currentLevel = getLevelById(1);
   let targets = [];
   let input = null;
 
@@ -34,37 +32,31 @@ function bootstrap() {
 
   input = new InputManager(engine);
 
-  function resetSimulation() {
-    flywheel.reset();
-    torqueController.reset();
-    generator.reset();
-    bolometer.reset();
-    spotlight.reset();
-    targets = [
-      new ThermalTarget({ id: 't1', x: 820, y: 260, heatOutput: 18, hidden: true }),
-      new ThermalTarget({ id: 't2', x: 1040, y: 380, heatOutput: 22, driftRadius: 28, driftSpeed: 0.6, hidden: true }),
-      new ThermalTarget({ id: 't3', x: 930, y: 500, heatOutput: 20, hidden: true }),
-    ];
+  function loadLevel(levelId = 1) {
+    currentLevel = getLevelById(levelId);
+    turbine.reset(currentLevel);
+    bolometer.reset(currentLevel.bolometer);
+    spotlight.reset(currentLevel.spotlight);
+    targets = currentLevel.targets.map((t) => new ThermalTarget(t));
   }
 
-  resetSimulation();
+  loadLevel(1);
 
   states.register(CONFIG.STATES.MENU, {
     update(dt) {
       environment.update(dt, 0.25);
-      flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
-      generator.update(dt, flywheel);
+      turbine.flywheel.update(dt, { throttle: false, brake: false, externalTorque: 45 });
+      turbine.generator.update(dt, turbine.flywheel);
       spotlight.update(dt);
       if (input.wasKeyPressed('Enter') || input.wasKeyPressed('Space') || input.mouse.justPressed) {
-        resetSimulation();
+        loadLevel(1);
         states.transition(CONFIG.STATES.PLAYING);
       }
     },
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.25);
       spotlight.render(ctx);
-      generator.render(ctx, flywheel, elapsed);
-      flywheel.render(ctx);
+      turbine.render(ctx, elapsed);
       bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(6, 10, 16, 0.62)';
       ctx.fillRect(0, 0, width, height);
@@ -80,20 +72,19 @@ function bootstrap() {
 
       ctx.fillStyle = CONFIG.COLORS.textDim;
       ctx.font = '400 15px "Segoe UI", system-ui, sans-serif';
-      ctx.fillText('STAGE 09 — ROTATING SPOTLIGHT & HIDDEN THERMAL DETECTION', width / 2, height - 48);
+      ctx.fillText('STAGE 15 — INTEGRATED TURBINE PHYSICS, RPM, TORQUE & GENERATION', width / 2, height - 48);
     },
   });
 
   states.register(CONFIG.STATES.PLAYING, {
     update(dt) {
-      const throttle = input.isThrottleHeld();
-      const brake = input.isBrakeHeld();
-      const torque = torqueController.update(dt, flywheel);
-      const flow = throttle ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
+      const telemetry = turbine.update(dt, {
+        throttle: input.isThrottleHeld(),
+        brake: input.isBrakeHeld(),
+        extraElectricalLoad: bolometer.scanning ? 45 : 0,
+      });
 
-      environment.update(dt, flow);
-      flywheel.update(dt, { throttle, brake, externalTorque: torque.externalTorque });
-      generator.update(dt, flywheel);
+      environment.update(dt, telemetry.flowIntensity);
       spotlight.update(dt, {
         rotateLeft: input.isSpotlightLeftHeld(),
         rotateRight: input.isSpotlightRightHeld(),
@@ -111,36 +102,36 @@ function bootstrap() {
         scanHeld: input.mouse.down,
         coolHeld: input.isCoolantHeld(),
         ambientHeat,
-        hasPower: generator.outputKw > 25 || flywheel.rpm > 50,
+        hasPower: turbine.hasSensorPower(),
       });
 
       if (input.wasRestartPressed()) {
-        resetSimulation();
+        loadLevel(currentLevel.id);
       }
       if (input.wasPausePressed()) {
         states.transition(CONFIG.STATES.PAUSED);
       }
     },
     render(ctx, width, height, elapsed) {
-      const flow = input.isThrottleHeld() ? 1.0 : 0.2 + flywheel.getNormalizedSpeed() * 0.35;
-      environment.render(ctx, width, height, elapsed, flow);
+      const t = turbine.getTelemetry();
+      environment.render(ctx, width, height, elapsed, t.flowIntensity);
       spotlight.render(ctx);
       for (const target of targets) {
         target.render(ctx);
       }
-      generator.render(ctx, flywheel, elapsed);
-      flywheel.render(ctx);
-      torqueController.render(ctx, flywheel);
+      turbine.render(ctx, elapsed);
       bolometer.render(ctx, elapsed);
 
-      const detectedCount = targets.filter((t) => t.detected).length;
+      const detectedCount = targets.filter((item) => item.detected).length;
       ctx.fillStyle = CONFIG.COLORS.text;
       ctx.font = '600 14px "Segoe UI", system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
-        `RPM: ${Math.round(flywheel.rpm)} | ${Math.round(generator.outputKw)} kW | TARGETS: ${detectedCount}/${
-          targets.length
-        } | SENSOR: ${Math.round(bolometer.temperature)}°C | Q/E: SPOTLIGHT | LMB: SCAN | C/RMB: COOL`,
+        `LVL ${currentLevel.id}: ${currentLevel.name} | RPM: ${Math.round(t.rpm)} | ${Math.round(
+          t.outputKw
+        )} kW | ENERGY: ${t.totalEnergy.toFixed(1)}/${currentLevel.energyGoal} kWh | INTEGRITY: ${Math.round(
+          t.integrity
+        )}% | TARGETS: ${detectedCount}/${targets.length}`,
         24,
         36
       );
@@ -174,8 +165,7 @@ function bootstrap() {
     render(ctx, width, height, elapsed) {
       environment.render(ctx, width, height, elapsed, 0.1);
       spotlight.render(ctx);
-      generator.render(ctx, flywheel, elapsed);
-      flywheel.render(ctx);
+      turbine.render(ctx, elapsed);
       bolometer.render(ctx, elapsed);
       ctx.fillStyle = 'rgba(7, 10, 15, 0.78)';
       ctx.fillRect(0, 0, width, height);
