@@ -1,0 +1,53 @@
+export const LEVEL_4 = {
+  id: 4,
+  name: 'Overload Zone',
+  subtitle: 'High-Output Surge & Dual Thermal Hazards',
+  description: 'Sustain high electrical generation through violent torque surges while neutralizing 6 intense heat sources.',
+  timeLimit: 110,
+  energyGoal: 360,
+  flywheel: {
+    initialRpm: 240,
+    maxRpm: 1200,
+    optimalMin: 600,
+    optimalMax: 850,
+    throttlePower: 375,
+    brakePower: 470,
+    drag: 0.34,
+  },
+  torque: {
+    baseBackspin: 74,
+    spikeEnabled: true,
+    initialDelay: 4.0,
+    spikeIntervalMin: 5.2,
+    spikeIntervalMax: 8.2,
+    spikeWarningTime: 1.5,
+    spikeDuration: 2.5,
+    spikeMagnitude: 340,
+  },
+  generator: {
+    maxOutputKw: 960,
+  },
+  bolometer: {
+    range: 560,
+    beamHalfAngle: 0.125,
+  },
+  spotlight: {
+    enabled: true,
+    autoSpeed: 0.56,
+    halfAngle: 0.18,
+    range: 640,
+  },
+  targets: [
+    { id: 'L4-A', x: 770, y: 175, radius: 23, heatOutput: 26, driftRadius: 38, driftSpeed: 0.85, hidden: true },
+    { id: 'L4-B', x: 980, y: 185, radius: 22, heatOutput: 29, driftRadius: 44, driftSpeed: 0.9, hidden: true },
+    { id: 'L4-C', x: 1165, y: 280, radius: 22, heatOutput: 30, hidden: true },
+    { id: 'L4-D', x: 860, y: 365, radius: 22, heatOutput: 28, driftRadius: 40, driftSpeed: 0.8, hidden: true },
+    { id: 'L4-E', x: 1090, y: 425, radius: 22, heatOutput: 32, driftRadius: 36, driftSpeed: 0.95, hidden: true },
+    { id: 'L4-F', x: 950, y: 535, radius: 22, heatOutput: 30, hidden: true },
+  ],
+  hazards: [
+    { id: 'H4-1', x: 890, y: 265, radius: 44, heatSpike: 42, cycleSeconds: 5.8, activeSeconds: 2.4 },
+    { id: 'H4-2', x: 1055, y: 470, radius: 44, heatSpike: 42, cycleSeconds: 6.4, activeSeconds: 2.6 },
+  ],
+  hint: 'Watch coil temperature during overspeed | Balance throttle against heavy spikes | Pulse coolant often',
+};
